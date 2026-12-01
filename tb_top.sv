@@ -18,62 +18,74 @@
 // Additional Comments:
 // 
 //////////////////////////////////////////////////////////////////////////////////
-
-`include "apb_master.v"
-`include "interface.sv"
-`include "generator.sv"
-`include "driver.sv"
-`include "monitor.sv"
-`include "scoreboard.sv"
+`timescale 1ns/1ps
 
 module tb_top;
-    logic clk;
+    import apb_pkg::*;
+
+    parameter int SIZE       = 32;
+    parameter int ADDR_WIDTH = 32;
+
+    logic pclk = 1'b0;
     logic reset_n;
-    apb_if vif(clk, reset_n);
+
+    always #5 pclk = ~pclk; // 100 MHz (10 ns period)
+
+    apb_if vif (
+        .pclk(pclk),
+        .reset_n(reset_n)
+    );
+
     apb_master dut (
-        .pclk(clk),
-        .reset_n(vif.reset_n),
-        .pwrite(vif.pwrite),
-        .pwdata(vif.pwdata),
+        .pclk(pclk),
+        .reset_n(reset_n),
+        .transfer(vif.transfer),
+        .addr(vif.paddr),
+        .pready(vif.pready),
         .prdata(vif.prdata),
+        .paddr(vif.paddr),
         .pselx(vif.pselx),
         .penable(vif.penable),
-        .pready(vif.pready)
+        .pwdata(vif.pwdata),
+        .pwrite(vif.pwrite)
     );
+
+    mailbox #(Transaction #(SIZE)) gen2drv_mbx;
+    mailbox #(Transaction #(SIZE)) drv2mon_mbx;
+    mailbox #(Transaction #(SIZE)) mon2scb_mbx;
+
+    Generator  #(SIZE, ADDR_WIDTH) gen;
+    Driver     #(SIZE, ADDR_WIDTH) drv;
+    Monitor    #(SIZE)             mon;
+    Scoreboard #(SIZE, ADDR_WIDTH) scb;
+
     initial begin
-        clk = 1'b0;
-        forever #5 clk = ~clk;
-    end
-    initial begin
-        Transaction #(32,32) trx;
-        Generator #(32) gen;
-        Driver #(32) drv;
-        Monitor #(32) mon;
-        Scoreboard #(32,32) scb;
-        mailbox #(Transaction #(32)) gen_drv_mbx = new();
-        mailbox #(Transaction #(32)) mon_scb_mbx = new ();
-        trx = new();
-        gen = new(vif,gen_drv_mbx, 10);
-        drv = new(vif,gen_drv_mbx);
-        mon = new(vif, mon_scb_mbx);
-        scb = new(mon_scb_mbx);
         reset_n = 1'b0;
-        #1;
+        #22;
         reset_n = 1'b1;
-        vif.pready = 1'b1;
-        drv.reset();
-        #1;
+    end
+
+    initial begin
+        $dumpfile("apb_waves.vcd");
+        $dumpvars(0, tb_top);
+        gen2drv_mbx = new();
+        drv2mon_mbx = new();
+        mon2scb_mbx = new();
+
+        gen = new(gen2drv_mbx, 20);
+        drv = new(gen2drv_mbx, drv2mon_mbx, vif, gen.drv_done);
+        mon = new(vif, mon2scb_mbx); // Match to your Monitor::new signature
+        scb = new(mon2scb_mbx);
+
         fork
             gen.main();
             drv.main();
             mon.main();
             scb.main();
         join_none
+
+        @(gen.ended);
         #100;
         $finish;
-    end
-    initial begin
-        $dumpfile("apb_waves.vcd");
-        $dumpvars(0,tb_top);
     end
 endmodule
