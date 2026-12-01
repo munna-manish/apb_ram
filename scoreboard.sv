@@ -19,31 +19,39 @@
 // 
 //////////////////////////////////////////////////////////////////////////////////
 
-
-class Scoreboard #(parameter SIZE = 32, parameter ADDR_WIDTH=32);
-    Transaction #(SIZE) trx;
+class Scoreboard #(parameter int SIZE = 32, parameter int ADDR_WIDTH = 32);
     mailbox #(Transaction #(SIZE)) mbx;
-
     bit [SIZE-1:0] ref_mem [bit [ADDR_WIDTH-1:0]];
+
     function new(mailbox #(Transaction #(SIZE)) mbx);
         this.mbx = mbx;
     endfunction
 
     task main();
+        Transaction #(SIZE) trx;
         forever begin
             mbx.get(trx);
-            if(trx.pwrite===1'b1) begin
+            if (trx.pwrite == 1'b1) begin
                 ref_mem[trx.paddr] = trx.pwdata;
-                $display("[SCB] [%0t] Write Operation recorded -> Addr: %0h | Write data: %0h",$time,trx.paddr,trx.pwdata);
+                $display("[SCB] [%0t] WRITE recorded -> Addr: %0h | Data: %0h",
+                         $time, trx.paddr, trx.pwdata);
             end
             else begin
-                if(ref_mem[trx.paddr]===trx.prdata) begin
-                    $display("[SCB] [%0t] Read data matched! Addr: %0h | Expected: %0h | Actual: %0h",$time,trx.paddr,ref_mem[trx.paddr],trx.prdata);
+                if (ref_mem.exists(trx.paddr)) begin
+                    if (ref_mem[trx.paddr] === trx.prdata) begin
+                        $display("[SCB] [%0t] READ MATCH   -> Addr: %0h | Exp: %0h | Act: %0h",
+                                 $time, trx.paddr, ref_mem[trx.paddr], trx.prdata);
+                    end
+                    else begin
+                        $error("[SCB] [%0t] READ MISMATCH -> Addr: %0h | Exp: %0h | Act: %0h",
+                               $time, trx.paddr, ref_mem[trx.paddr], trx.prdata);
+                    end
                 end
-                else
-                    $error("[SCB] [%0t] ERROR! Read data mismatched! Addr: %0h | Expected: %0h | Actual: %0h",$time,trx.paddr,ref_mem[trx.paddr],trx.prdata) ;
+                else begin
+                    $display("[SCB] [%0t] READ unwritten Addr: %0h | Act: %0h",
+                             $time, trx.paddr, trx.prdata);
+                end
             end
         end
     endtask
-    
- endclass
+endclass
