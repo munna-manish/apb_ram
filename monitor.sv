@@ -29,8 +29,7 @@ class Monitor #(SIZE = 32);
     endfunction
     task main();
         forever begin
-            mbx.get(trx);
-            @(posedge vif.clk)
+            @(posedge vif.pclk);
             if(vif.pselx==1'b1 && vif.penable == 1'b1 && vif.pready==1'b1) begin
                 trx = new();
                 trx.paddr = vif.paddr;
@@ -38,6 +37,7 @@ class Monitor #(SIZE = 32);
                 trx.prdata = vif.prdata;
                 trx.pwrite = vif.pwrite;
                 trx.display("MON");
+                mbx.put(trx);
             end
         end
     endtask
