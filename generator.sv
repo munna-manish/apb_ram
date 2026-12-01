@@ -21,7 +21,7 @@
 
 class Transaction #(parameter SIZE=32, parameter ADDR_WIDTH = 32);
     rand bit [SIZE-1:0] pwdata;
-    rand bit [SIZE-1:0] prdata;
+    bit [SIZE-1:0] prdata;
     rand bit pwrite;
     rand bit [ADDR_WIDTH-1:0] paddr;
     constraint activity {
@@ -35,30 +35,46 @@ class Transaction #(parameter SIZE=32, parameter ADDR_WIDTH = 32);
     endfunction
 endclass
 
-class Generator #(parameter SIZE=32);
-    virtual apb_if vif;
+class Generator #(parameter int SIZE = 32, parameter int ADDR_WIDTH = 32);
     Transaction #(SIZE) trx;
     mailbox #(Transaction #(SIZE)) mbx;
-    int repeat_count;
+    event drv_done;
     event ended;
-    function new(virtual apb_if vif, mailbox #(Transaction #(SIZE)) mbx, int count);
-        this.vif = vif;
+    int repeat_count;
+
+    function new(mailbox #(Transaction #(SIZE)) mbx, int count);
         this.mbx = mbx;
+        this.drv_done = drv_done;
         this.repeat_count = count;
     endfunction
+
     task main();
-        repeat(repeat_count) begin
+        bit [ADDR_WIDTH-1:0] last_addr;
+        bit [SIZE-1:0]       last_wdata;
+        bit                  have_written = 1'b0;
+
+        repeat (repeat_count) begin
             trx = new();
-            assert(trx.randomize());
+            if (have_written && ($urandom_range(0, 1) == 0)) begin
+                assert(trx.randomize() with {
+                    pwrite == 1'b0;
+                    paddr  == last_addr;
+                });
+            end
+            else begin
+                assert(trx.randomize() with {
+                    pwrite == 1'b1;
+                    paddr inside {[32'h0000_0000 : 32'h0000_00FF]};
+                });
+                last_addr  = trx.paddr;
+                last_wdata = trx.pwdata;
+                have_written = 1'b1;
+            end
+
             trx.display("GEN");
             mbx.put(trx);
-            
+            @(drv_done);
         end
         ->ended;
     endtask
 endclass
-
-
-    
-    
-    
