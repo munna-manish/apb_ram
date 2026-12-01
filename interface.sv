@@ -19,7 +19,8 @@
 // 
 //////////////////////////////////////////////////////////////////////////////////
 
-interface apb_if (input logic clk, input logic reset_n);
+interface apb_if (input logic pclk, input logic reset_n);
+    logic transfer;
     logic [31:0] paddr;
     logic pwrite;
     logic [31:0] pwdata;
@@ -33,6 +34,6 @@ interface apb_if (input logic clk, input logic reset_n);
         (penable && pselx) |-> ##[0:$] (pready);
     endproperty
 
-    assert property(transfer_complete_check(clk,reset_n,pselx,penable,pready))
+    assert property(transfer_complete_check(pclk,reset_n,pselx,penable,pready))
         else $error("ERROR: Transfer did not complete with PREADY high at [%0t]",$time);
 endinterface
