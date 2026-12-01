@@ -18,64 +18,74 @@
 // Additional Comments:
 // 
 //////////////////////////////////////////////////////////////////////////////////
-
-interface apb_if (input logic clk, input logic reset_n);
-    logic [31:0] paddr;
-    logic pwrite;
-    logic [31:0] pwdata;
-    logic [31:0] prdata;
-    logic penable;
-    logic pready;
-    logic pselx;
-
-    property transfer_complete_check(clk,reset_n,pselx,penable,pready);
-        @(posedge clk) disable iff(!reset_n)
-        (penable && pselx) |-> ##[0:$] (pready);
-    endproperty
-
-    assert property(transfer_complete_check(clk,reset_n,pselx,penable,pready))
-        else $error("ERROR: Transfer did not complete with PREADY high at [%0t]",$time);
-endinterface 
-
-
-class Driver #(parameter SIZE = 32);
+class Driver #(parameter int SIZE = 32, parameter int ADDR_WIDTH = 32);
     virtual apb_if vif;
-    Transaction #(SIZE) trx;
-    mailbox #(Transaction #(SIZE)) mbx;
+    mailbox #(Transaction #(SIZE)) gen2drv_mbx;
+    mailbox #(Transaction #(SIZE)) drv2mon_mbx;
+    event drv_done;
 
-    function new(virtual apb_if vif, mailbox #(Transaction #(SIZE)) mbx);
-        this.vif = vif;
-        this.mbx = mbx;
+    bit [SIZE-1:0] slave_mem [bit [ADDR_WIDTH-1:0]];
+
+    function new(
+        mailbox #(Transaction #(SIZE)) gen2drv_mbx,
+        mailbox #(Transaction #(SIZE)) drv2mon_mbx,
+        virtual apb_if vif,
+        event drv_done
+    );
+        this.gen2drv_mbx = gen2drv_mbx;
+        this.drv2mon_mbx = drv2mon_mbx;
+        this.vif         = vif;
+        this.drv_done    = drv_done;
     endfunction
 
-    task reset();
-        vif.paddr = 32'h0000_0000;
-        vif.pwdata = 32'h0000_0000;
-        vif.prdata = 32'h0000_0000;
-        vif.pwrite = 1'b0;
-        vif.penable <= 1'b0;
-        vif.pselx = 1'b0;
-    endtask
-
     task main();
+        Transaction #(SIZE) trx;
+
+        vif.transfer <= 1'b0;
+        vif.pready   <= 1'b0;
+        vif.prdata   <= 1'b0;
+        vif.paddr     <= 1'b0;
+        vif.pwdata   <= 1'b0;
+        vif.pwrite    <= 1'b0;
+
+        @(posedge vif.reset_n);
+        @(posedge vif.pclk);
+
         forever begin
-            mbx.get(trx);
-            @(posedge vif.clk)
-            vif.pselx <= 1'b1;
-            vif.penable <= 1'b1;
-            vif.pwrite <= trx.pwrite;
-            vif.paddr <= trx.paddr;
-            if(trx.pwrite)
-                vif.pwdata <= trx.pwdata;
-            @(posedge vif.clk)
-            vif.penable <= 1'b1;
-            while(!vif.pready) begin
-                @(posedge vif.clk);
+            gen2drv_mbx.get(trx);
+
+            @(posedge vif.pclk);
+            vif.paddr    <= trx.paddr;
+            vif.pwdata   <= trx.pwdata;
+            vif.pwrite    <= trx.pwrite;
+            vif.transfer <= 1'b1;
+            
+            @(posedge vif.pclk);
+            while (vif.pselx === 1'b0) begin
+                @(posedge vif.pclk);
             end
-            if(!trx.pwrite) 
-                vif.prdata <= trx.prdata;
-            vif.pselx <= 1'b0;
-            vif.penable <= 1'b0;
+            vif.transfer <= 1'b0;
+
+            while (vif.penable !== 1'b1) begin
+                @(posedge vif.pclk);
+            end
+
+            if (vif.pwrite) begin
+                slave_mem[vif.paddr] = vif.pwdata;
+                vif.pready <= 1'b1;
+            end
+            else begin
+                vif.prdata <= slave_mem.exists(vif.paddr) ? slave_mem[vif.paddr] : 32'hDEAD_BEEF;
+                vif.pready <= 1'b1;
+            end
+
+            @(posedge vif.pclk);
+            trx.prdata = vif.prdata;
+            vif.pready <= 1'b0;
+            vif.prdata <= '0;
+
+            drv2mon_mbx.put(trx);
+            ->drv_done;
         end
     endtask
 endclass
