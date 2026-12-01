@@ -29,7 +29,7 @@ module tb_top;
     logic pclk = 1'b0;
     logic reset_n;
 
-    always #5 pclk = ~pclk; // 100 MHz (10 ns period)
+    always #5 pclk = ~pclk; 
 
     apb_if vif (
         .pclk(pclk),
@@ -74,7 +74,7 @@ module tb_top;
 
         gen = new(gen2drv_mbx, 20);
         drv = new(gen2drv_mbx, drv2mon_mbx, vif, gen.drv_done);
-        mon = new(vif, mon2scb_mbx); // Match to your Monitor::new signature
+        mon = new(vif, mon2scb_mbx); 
         scb = new(mon2scb_mbx);
 
         fork
